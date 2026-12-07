@@ -1,0 +1,41 @@
+services:
+  db:
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4"]
+    environment:
+      MYSQL_DATABASE: campus_secondhand
+      MYSQL_USER: campus_app
+      MYSQL_PASSWORD: ${CAMPUS_DB_PASSWORD:?Set CAMPUS_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V001__baseline.sql:/docker-entrypoint-initdb.d/01.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V002__product_views_and_inbox.sql:/docker-entrypoint-initdb.d/02.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V003__inventory.sql:/docker-entrypoint-initdb.d/03.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V004__seller_reviews.sql:/docker-entrypoint-initdb.d/04.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  api:
+    build: ./afterend/campussecondhand
+    environment:
+      SPRING_PROFILES_ACTIVE: mysql
+      SERVER_ADDRESS: 0.0.0.0
+      CAMPUS_DB_URL: jdbc:mysql://db:3306/campus_secondhand?allowPublicKeyRetrieval=true&sslMode=DISABLED
+      CAMPUS_DB_USER: campus_app
+      CAMPUS_DB_PASSWORD: ${CAMPUS_DB_PASSWORD}
+      CAMPUS_JWT_SECRET: ${CAMPUS_JWT_SECRET:?Set CAMPUS_JWT_SECRET}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: on-failure
+  web:
+    build: ./frontend/campus-secondhand
+    ports:
+      - "127.0.0.1:${CAMPUS_WEB_PORT:-8088}:80"
+    depends_on:
+      - api
+volumes:
+  mysql-data:
