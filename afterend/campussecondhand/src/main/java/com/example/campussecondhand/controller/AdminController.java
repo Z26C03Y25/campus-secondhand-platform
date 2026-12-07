@@ -1,5 +1,7 @@
 package com.example.campussecondhand.controller;
 
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.example.campussecondhand.common.ApiResponse;
 import com.example.campussecondhand.entity.User;
 import com.example.campussecondhand.entity.Product;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.HashMap;
 import java.util.Optional;
 import java.util.ArrayList;
+import java.util.HashSet;
 
 @RestController
 @RequestMapping("/api/admin")
@@ -398,34 +401,37 @@ public class AdminController {
             return ResponseEntity.ok(ApiResponse.error(403, "权限不足"));
         }
 
-        // 构建查询条件
-        com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Message> wrapper = new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<>();
-        if (search != null && !search.isEmpty()) {
-            wrapper.like("content", search);
+        int current = Math.max(1, page);
+        int size = Math.max(1, Math.min(50, pageSize));
+        var filter = new QueryWrapper<Message>().orderByDesc("created_time", "id");
+        if (search != null && !search.isBlank()) filter.like("content", search.trim());
+        var messages = messageRepository.selectPage(new Page<>(current, size), filter);
+        var userIds = new HashSet<Long>();
+        for (Message message : messages.getRecords()) {
+            if (message.getSenderId() != null) userIds.add(message.getSenderId());
+            if (message.getReceiverId() != null) userIds.add(message.getReceiverId());
         }
-
-        // 计算分页参数
-        int offset = (page - 1) * pageSize;
-
-        // 查询消息列表
-        List<Message> messages = messageRepository.selectList(wrapper).stream()
-                .sorted((m1, m2) -> m2.getCreatedTime().compareTo(m1.getCreatedTime()))
-                .collect(java.util.stream.Collectors.toList());
-        // 手动分页
-        List<Message> paginatedMessages = messages.stream()
-                .skip(offset)
-                .limit(pageSize)
-                .collect(java.util.stream.Collectors.toList());
+        var names = new HashMap<Long, String>();
+        if (!userIds.isEmpty()) {
+            userRepository.selectList(new QueryWrapper<User>().select("id", "username").in("id", userIds))
+                    .forEach(user -> names.put(user.getId(), user.getUsername()));
+        }
+        var items = messages.getRecords().stream().map(message -> new AdminMessage(
+                message.getId(), message.getSenderId(), message.getReceiverId(), message.getContent(),
+                message.getCreatedTime(), names.get(message.getSenderId()), names.get(message.getReceiverId()))).toList();
 
         // 构建返回结果
         Map<String, Object> result = new HashMap<>();
-        result.put("items", paginatedMessages);
-        result.put("total", messages.size());
-        result.put("page", page);
-        result.put("pageSize", pageSize);
+        result.put("items", items);
+        result.put("total", messages.getTotal());
+        result.put("page", current);
+        result.put("pageSize", size);
 
         return ResponseEntity.ok(ApiResponse.success("获取成功", result));
     }
+
+    private record AdminMessage(Long id, Long senderId, Long receiverId, String content,
+                                java.time.LocalDateTime createdAt, String senderName, String receiverName) {}
 
     // 删除消息
     @DeleteMapping("/messages/{id}")

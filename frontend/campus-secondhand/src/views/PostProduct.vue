@@ -154,6 +154,22 @@
                 required
               ></textarea>
               <span class="char-count">{{ form.description.length }}/500</span>
+              <button class="btn-secondary" type="button" :disabled="suggesting || !form.title.trim()" @click="requestSuggestions">
+                {{ suggesting ? '分析中…' : '推荐分类和标签' }}
+              </button>
+              <p v-if="suggestionNotice" role="status">{{ suggestionNotice }}</p>
+              <div v-if="suggestions">
+                <p>{{ suggestions.source === 'model' ? '模型建议，请确认后使用。' : '本地规则建议，请确认后使用。' }}</p>
+                <button v-if="suggestions.category" class="btn-secondary" type="button"
+                  @click="form.category = suggestions.category">采用分类 {{ suggestionCategories[suggestions.category] || suggestions.category }}</button>
+                <button v-if="suggestions.tags.length" class="btn-secondary" type="button"
+                  @click="form.tags = suggestions.tags.join('，')">采用标签 {{ suggestions.tags.join('、') }}</button>
+                <p v-if="suggestions.warnings.length" role="status">
+                  请复核可能违规的词语：{{ suggestions.warnings.join('、') }}
+                </p>
+              </div>
+              <label class="form-label" for="product-tags">商品标签（选填）</label>
+              <input id="product-tags" class="form-input" v-model="form.tags" maxlength="160" placeholder="用逗号分隔标签" />
             </div>
           </div>
 
@@ -270,8 +286,8 @@
             <polyline points="22 4 12 14.01 9 11.01"/>
           </svg>
         </div>
-        <h2>发布成功！</h2>
-        <p>您的商品已成功发布，等待买家咨询</p>
+        <h2>{{ publishNotice }}</h2>
+        <p>{{ publishNotice === '已提交人工复核' ? '审核通过后将在集市展示。' : '您的商品已成功发布，等待买家咨询。' }}</p>
         <div class="modal-actions">
           <button class="btn-secondary" @click="go('/products')">返回商品列表</button>
           <button class="btn-primary" @click="continuePost">继续发布</button>
@@ -287,6 +303,7 @@ import { ref, reactive, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createProduct, getProductForEdit, updateProduct } from '../api/product'
 import { parseProductImages } from '../utils/productImages'
+import { suggestProduct } from '../api/assist'
 
 const router = useRouter()
 const route = useRoute()
@@ -294,9 +311,34 @@ const editId = computed(() => route.query.id)
 const editLoading = ref(false)
 const editError = ref('')
 const original = ref(null)
-const defaults = { title: '', category: '', condition: '', price: '', originalPrice: '', description: '', stock: 1, images: [] }
+const suggestionCategories = { books: '教材书籍', electronics: '电子产品', transport: '出行工具', gaming: '游戏数码', clothing: '服饰穿搭', living: '生活用品' }
+const suggestions = ref(null)
+const suggesting = ref(false)
+const suggestionNotice = ref('')
+
+async function requestSuggestions() {
+  if (suggesting.value || !form.title.trim()) return
+  const title = form.title
+  const description = form.description
+  const id = editId.value
+  suggesting.value = true
+  suggestions.value = null
+  suggestionNotice.value = ''
+  try {
+    const result = await suggestProduct(title, description)
+    if (editId.value !== id || form.title !== title || form.description !== description) return
+    suggestions.value = result
+    if (!result.category && !result.warnings.length) suggestionNotice.value = '暂无明确建议，可以手动填写。'
+  } catch {
+    if (editId.value === id) suggestionNotice.value = '智能建议暂不可用，可以手动填写并继续发布。'
+  } finally {
+    suggesting.value = false
+  }
+}
+const defaults = { title: '', category: '', condition: '', price: '', originalPrice: '', description: '', stock: 1, tags: '', images: [] }
 const submitting = ref(false)
 const showSuccess = ref(false)
+const publishNotice = ref('发布成功')
 
 const form = reactive({
   title: '',
@@ -305,6 +347,7 @@ const form = reactive({
   price: '',
   originalPrice: '',
   stock: 1,
+  tags: '',
   description: '',
   images: []
 })
@@ -381,6 +424,7 @@ async function handleSubmit() {
       price: parseFloat(form.price),
       originalPrice: form.originalPrice ? parseFloat(form.originalPrice) : null,
       description: form.description,
+      tags: form.tags,
       images: form.images.join(',')
     }
     if (!id || form.stock !== original.value?.stock) {
@@ -394,6 +438,7 @@ async function handleSubmit() {
     }
 
     if (res.code === 200) {
+      publishNotice.value = res.message || '发布成功'
       showSuccess.value = true
       form.title = ''
       form.category = ''
@@ -402,6 +447,7 @@ async function handleSubmit() {
       form.originalPrice = ''
       form.stock = 1
       form.description = ''
+      form.tags = ''
       form.images = []
       setTimeout(() => {
         router.push('/products')
@@ -437,6 +483,7 @@ function continuePost() {
   form.originalPrice = ''
   form.stock = 1
   form.description = ''
+  form.tags = ''
   form.images = []
 }
 
@@ -452,6 +499,8 @@ watch(editId, async (id, _, onCleanup) => {
   onCleanup(() => { active = false })
   Object.assign(form, defaults, { images: [] })
   original.value = null
+  suggestions.value = null
+  suggestionNotice.value = ''
   editError.value = ''
   editLoading.value = Boolean(id)
   try {

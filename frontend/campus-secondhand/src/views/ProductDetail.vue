@@ -114,6 +114,7 @@
           <div class="product-tags">
             <span class="tag">{{ getCategoryLabel(product.category) }}</span>
             <span class="tag">{{ getConditionLabel(product.condition) }}</span>
+            <span v-for="tag in productTags" :key="tag" class="tag">{{ tag }}</span>
           </div>
 
           <div class="product-description-section">
@@ -129,6 +130,7 @@
               </div>
               <div class="seller-info">
                 <div class="seller-name">{{ seller.username || '卖家' }}</div>
+                <span v-if="sellerVerified" class="seller-badge verified">校园身份已认证</span>
                 <button class="seller-reputation-btn" type="button" :aria-expanded="showReputation"
                   aria-controls="seller-reputation" @click="toggleReputation">
                   {{ showReputation ? '收起成交与评价' : '查看成交记录与评价' }}
@@ -174,6 +176,14 @@
             </section>
           </div>
 
+          <details class="report-form" v-if="product.status !== 4">
+            <summary>举报商品</summary>
+            <form @submit.prevent="reportProduct">
+              <textarea aria-label="举报原因" v-model.trim="reportReason" minlength="3" maxlength="500" rows="3" required></textarea>
+              <button type="submit" class="seller-reputation-btn" :disabled="reportBusy">提交举报</button>
+              <p v-if="reportNotice" role="status">{{ reportNotice }}</p>
+            </form>
+          </details>
           <div class="purchase-quantity">
             <span>可售库存 {{ product.stock }} 件</span>
             <label v-if="product.status === 0 && product.stock > 0">
@@ -217,12 +227,36 @@ import { ref, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { getProductDetail } from '../api/product'
 import { getProfile, getUserById } from '../api/user'
+import { governance } from '../api/governance'
 import { createOrder, getSellerReputation } from '../api/order'
 
 const router = useRouter()
 const route = useRoute()
 const product = ref(null)
+const productTags = computed(() => [...new Set((product.value?.tags || '').split(/[,，、]/).map(tag => tag.trim()).filter(Boolean))])
 const seller = ref({})
+const sellerVerified = ref(false)
+const reportReason = ref('')
+const reportNotice = ref('')
+const reportBusy = ref(false)
+
+async function reportProduct() {
+  if (reportBusy.value || reportReason.value.length < 3) return
+  const id = product.value.id
+  reportBusy.value = true
+  reportNotice.value = ''
+  try {
+    await governance(`reports/${id}`, { reason: reportReason.value })
+    if (product.value?.id === id) {
+      reportReason.value = ''
+      reportNotice.value = '举报已提交'
+    }
+  } catch (error) {
+    if (product.value?.id === id) reportNotice.value = error.message
+  } finally {
+    reportBusy.value = false
+  }
+}
 const loading = ref(true)
 const error = ref('')
 const currentImage = ref('')
@@ -291,6 +325,9 @@ function retryProduct() {
 async function fetchProduct(id, isCurrent) {
   loading.value = true
   seller.value = {}
+  sellerVerified.value = false
+  reportNotice.value = ''
+  reportReason.value = ''
   error.value = ''
   try {
     const res = await getProductDetail(id)
@@ -304,7 +341,9 @@ async function fetchProduct(id, isCurrent) {
       }).catch(() => {})
 
       if (product.value.userId) {
-        await fetchSellerInfo(product.value.userId, isCurrent)
+        const sellerId = product.value.userId
+        void governance(`verified/${sellerId}`).then(value => { if (isCurrent()) sellerVerified.value = value }).catch(() => {})
+        await fetchSellerInfo(sellerId, isCurrent)
       }
     }
   } catch (e) {
@@ -446,18 +485,24 @@ function getStatusClass(status) {
   const classes = {
     0: 'status-available',
     1: 'status-sold',
-    2: 'status-offline'
+    2: 'status-offline',
+    3: 'status-offline',
+    4: 'status-offline',
+    5: 'status-offline'
   }
-  return classes[status] || 'status-available'
+  return classes[status] || 'status-offline'
 }
 
 function getStatusText(status) {
   const texts = {
     0: '在售',
     1: '已售',
-    2: '下架'
+    2: '平台下架',
+    3: '无可售库存',
+    4: '待人工复核',
+    5: '卖家已下架'
   }
-  return texts[status] || '在售'
+  return texts[status] || '不可交易'
 }
 
 async function handleLogout() {
@@ -476,6 +521,10 @@ watch(() => route.params.id, (id, _, onCleanup) => {
 </script>
 
 <style scoped>
+.report-form { margin: 10px 0; }
+.report-form summary { cursor: pointer; }
+.report-form form { display: grid; gap: 8px; margin-top: 8px; }
+.report-form textarea { width: 100%; }
 .seller-reputation-btn { color: inherit; border: 1px solid #758993; background: transparent; border-radius: 8px; padding: 7px 10px; cursor: pointer; }
 .seller-reputation { margin-top: 12px; padding: 14px; border: 1px solid #ffffff26; border-radius: 10px; }
 .reputation-summary { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }

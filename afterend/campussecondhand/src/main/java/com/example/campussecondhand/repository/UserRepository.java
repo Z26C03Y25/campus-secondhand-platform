@@ -10,6 +10,6 @@ import java.util.Optional;
 
 @Mapper
 public interface UserRepository extends BaseMapper<User> {
-    @Select("SELECT * FROM users WHERE username = #{username}")
+    @Select("SELECT * FROM users WHERE username = #{username} AND deleted = 0")
     Optional<User> findByUsername(@Param("username") String username);
 }

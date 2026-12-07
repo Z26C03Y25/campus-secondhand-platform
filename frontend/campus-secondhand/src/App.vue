@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { House, Goods, CirclePlus, ChatDotRound, User } from '@element-plus/icons-vue'
+import AdminLayout from './views/Admin/AdminLayout.vue'
 import './styles/marketplace.css'
 
 const route = useRoute()
@@ -17,7 +18,8 @@ const mobileLinks = [
 
 <template>
   <div :class="{ 'with-mobile-nav': showMobileNav }">
-    <router-view />
+    <AdminLayout v-if="route.meta.requiresAdmin"><router-view /></AdminLayout>
+    <router-view v-else />
     <nav v-if="showMobileNav" class="mobile-market-nav" aria-label="手机端主导航">
       <router-link v-for="link in mobileLinks" :key="link.to" :to="link.to"
         :class="{ current: link.routes.includes(route.name) }"

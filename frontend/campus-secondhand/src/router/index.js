@@ -101,6 +101,12 @@ const routes = [
     meta: { requiresAuth: true, requiresAdmin: true }
   },
   {
+    path: '/admin/governance',
+    name: 'AdminGovernance',
+    component: () => import('../views/Admin/AdminGovernance.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true }
+  },
+  {
     path: '/admin/messages',
     name: 'AdminMessages',
     component: () => import('../views/Admin/AdminMessages.vue'),

@@ -111,6 +111,14 @@
             </div>
           </div>
 
+          <details class="verification">
+            <summary>校园身份认证 · {{ verificationLabel }}</summary>
+            <form v-if="verificationStatus === -1 || verificationStatus === 2" @submit.prevent="submitVerification">
+              <label>学号或校内邮箱 <input v-model.trim="campusEvidence" required maxlength="160" /></label>
+              <button class="order-btn secondary" type="submit" :disabled="verificationBusy">提交认证</button>
+            </form>
+            <p v-if="verificationNotice" role="status">{{ verificationNotice }}</p>
+          </details>
           <div class="profile-actions">
             <button class="action-btn-primary" @click="go('/post')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -169,6 +177,8 @@
                     <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                   </svg>
                 </button>
+                <button v-if="item.statusCode === 0 || item.statusCode === 5" type="button" class="order-btn secondary"
+                  @click.stop="toggleListing(item)">{{ item.statusCode === 0 ? '下架' : '重新上架' }}</button>
                 <button class="listing-btn delete" @click.stop="deleteProduct(item)">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polyline points="3 6 5 6 21 6"/>
@@ -270,13 +280,16 @@
                   <button v-if="sandboxEnabled && order.sandboxPayment && order.pendingPayment && order.isBuyer" class="order-btn" :disabled="paymentBusy" @click="refreshSandboxPayment(order)">核验沙箱支付</button>
                   <button v-if="order.canConfirm" class="order-btn primary" @click="confirmReceive(order)">确认收货</button>
                   <button v-if="order.canReview" type="button" class="order-btn secondary"
-                    :disabled="reviewBusy" @click="openReview(order)">评价卖家</button>
+                    :disabled="reviewBusy" @click="openReview(order)">{{ order.isBuyer ? '评价卖家' : '评价买家' }}</button>
                   <span v-if="order.reviewed" class="order-seller">已评价</span>
                   <button v-if="order.pendingPayment && !order.sandboxPayment" class="order-btn danger" @click="cancelOrderItem(order)">取消订单</button>
                   <button v-if="order.isBuyer ? order.sellerId : order.buyerId" class="order-btn secondary" @click="contactOrderPeer(order)">{{ order.isBuyer ? '联系卖家' : '联系买家' }}</button>
                 </div>
               </div>
             </div>
+            <p v-if="order.receivedReview" class="received-review">
+              收到的评价：{{ order.receivedReview.rating }} / 5 分 {{ order.receivedReview.comment }}
+            </p>
             <form v-if="reviewOrderId === order.orderId" class="seller-review-form" @submit.prevent="saveReview(order)">
               <label>评分
                 <select v-model.number="reviewRating" required>
@@ -546,7 +559,8 @@ import { ref, h, onMounted, watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout } from '../api/auth'
 import { updateProfile, getProfile } from '../api/user'
-import { getBrowseHistory, getMyProducts, deleteProduct as deleteProductAPI } from '../api/product'
+import { governance } from '../api/governance'
+import { getBrowseHistory, getMyProducts, setListing, deleteProduct as deleteProductAPI } from '../api/product'
 import { getOrderList, submitSellerReview, confirmOrder, cancelOrder, getSandboxCapabilities, startSandboxCheckout, querySandboxPayment } from '../api/order'
 import { getFavorites, deleteFavorite } from '../api/favorite'
 
@@ -674,6 +688,36 @@ const visibleOrders = computed(() => myOrders.value.filter(order =>
 const sandboxEnabled = ref(false)
 const paymentBusy = ref(false)
 const paymentNotice = ref('')
+const verificationStatus = ref(null)
+const campusEvidence = ref('')
+const verificationBusy = ref(false)
+const verificationNotice = ref('')
+const verificationLabel = computed(() => ({ '-1': '未认证', 0: '待审核', 1: '已通过', 2: '已退回' })[verificationStatus.value] || '状态未加载')
+
+async function submitVerification() {
+  if (verificationBusy.value) return
+  verificationBusy.value = true
+  verificationNotice.value = ''
+  try {
+    await governance('verification', { evidence: campusEvidence.value })
+    verificationStatus.value = 0
+    campusEvidence.value = ''
+  } catch (error) {
+    verificationNotice.value = error.message
+  } finally {
+    verificationBusy.value = false
+  }
+}
+
+async function toggleListing(item) {
+  try {
+    await setListing(item.id, item.statusCode === 5)
+    await loadMyProducts()
+  } catch (error) {
+    alert(error.message)
+  }
+}
+
 const browseHistory = ref([])
 const historyError = ref('')
 const historyLoading = ref(false)
@@ -726,7 +770,8 @@ async function loadMyProducts() {
         price: `¥${p.price}`,
         image: parseProductImages(p.images)[0],
         status: p.status === 0 ? 'selling' : 'sold',
-        statusText: ({ 0: '在售', 1: '已售', 2: '已下架', 3: '预订中' })[p.status] || '未知',
+        statusCode: p.status,
+        statusText: ({ 0: '在售', 1: '已售', 2: '平台下架', 3: '无可售库存', 4: '待人工复核', 5: '我已下架' })[p.status] || '未知',
         stock: p.stock,
         views: p.viewCount || 0
       }))
@@ -764,6 +809,7 @@ async function loadOrders() {
         canConfirm: [1, 2].includes(order.status) && order.canConfirm,
         canReview: order.canReview,
         reviewed: order.reviewed,
+        receivedReview: order.receivedReview,
         sandboxPayment: order.sandboxPayment,
         pendingPayment: order.status === 0,
         title: order.productTitle,
@@ -1123,6 +1169,7 @@ async function saveProfile() {
 }
 
 onMounted(async () => {
+  void governance('verification').then(status => { verificationStatus.value = status }).catch(error => { verificationNotice.value = error.message })
   const checkoutOrder = route.query.checkoutOrder
   await Promise.all([loadAllData(), loadBrowseHistory()])
   if (typeof route.query.newOrder === 'string' &&
@@ -1147,6 +1194,10 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.verification { margin-top: 12px; }
+.verification summary { cursor: pointer; }
+.verification form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.verification input { padding: 6px; }
 .seller-review-form { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ffffff26; }
 .seller-review-form label { display: grid; gap: 6px; }
 .seller-review-form select, .seller-review-form textarea { color: inherit; background: #203542; border: 1px solid #718590; border-radius: 8px; padding: 8px; }

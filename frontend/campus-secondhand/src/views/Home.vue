@@ -198,14 +198,14 @@
             </div>
           </div>
           <div class="hero-actions">
-            <button class="hero-btn primary" @click="go('/post')">
+            <button class="hero-btn secondary" @click="go('/post')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="12" y1="5" x2="12" y2="19"/>
                 <line x1="5" y1="12" x2="19" y2="12"/>
               </svg>
               发布闲置
             </button>
-            <button class="hero-btn secondary" @click="go('/browse')">
+            <button class="hero-btn primary" @click="go('/browse')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="11" cy="11" r="8"/>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
@@ -308,7 +308,25 @@
               </div>
               <h3 class="side-card-title">为你推荐</h3>
             </div>
-            <recommendations :items="recommendations" @click="handleRecommendationClick" />
+            <recommendations :items="serverRecommendations ?? recommendations" @click="handleRecommendationClick" />
+            <details v-if="announcements.length" class="faq-panel">
+              <summary>平台公告</summary>
+              <article v-for="notice in announcements" :key="notice.id">
+                <h4>{{ notice.title }}</h4><p>{{ notice.body }}</p>
+              </article>
+            </details>
+            <details class="faq-panel">
+              <summary>客服问答</summary>
+              <p>请勿在问题中填写密码、联系方式或支付信息。</p>
+              <form @submit.prevent="answerQuestion()">
+                <input v-model="faqQuestion" aria-label="客服问题" maxlength="200" placeholder="例如：订单怎么取消？" />
+                <button type="submit" :disabled="faqBusy || !faqQuestion.trim()">提交问题</button>
+              </form>
+              <div class="faq-topics">
+                <button v-for="topic in faqTopics" :key="topic" type="button" :disabled="faqBusy" @click="answerQuestion(topic)">{{ topic }}</button>
+              </div>
+              <p v-if="faqAnswer" role="status">{{ faqAnswer }}</p>
+            </details>
           </div>
 
           <div class="side-card quick-actions-card">
@@ -504,6 +522,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { logout } from '../api/auth'
 import { getBrowsePage } from '../api/product'
 import { getFavorites } from '../api/favorite'
+import { askFaq, loadRecommendations } from '../api/assist'
+import { governance } from '../api/governance'
 import { getOrderList } from '../api/order'
 import { useNotificationStore } from '../stores/notification'
 
@@ -713,6 +733,27 @@ const featuredItems = computed(() => {
   }
   return results
 })
+const announcements = ref([])
+const serverRecommendations = ref(null)
+const faqQuestion = ref('')
+const faqAnswer = ref('')
+const faqBusy = ref(false)
+const faqTopics = ['发布商品', '订单与库存', '付款和收货', '查看评价', '联系交易对象']
+
+async function answerQuestion(question = faqQuestion.value) {
+  if (!question.trim() || faqBusy.value) return
+  faqBusy.value = true
+  faqAnswer.value = ''
+  try {
+    const result = await askFaq(question)
+    faqAnswer.value = result.source === 'model' ? '模型匹配的帮助主题：' + result.answer : result.answer
+  } catch {
+    faqAnswer.value = '问答暂不可用。发布和库存请查看「发布」，付款、收货与评价请查看「我的订单」。'
+  } finally {
+    faqBusy.value = false
+  }
+}
+
 const favoriteProducts = ref([])
 const recommendations = computed(() => {
   const weights = new Map()
@@ -733,6 +774,7 @@ const recommendations = computed(() => {
 const activities = ref([])
 
 onMounted(() => {
+  void governance('announcements').then(items => { announcements.value = items }).catch(() => {})
   notificationStore.startPolling(15000)
   loadSearchHistory()
   loadProducts()
@@ -740,7 +782,9 @@ onMounted(() => {
   getOrderList().then(result => {
     pendingOrders.value = result.data.filter(order => [0, 1, 2].includes(order.status)).length
   }).catch(() => {})
-  getFavorites().then(items => { favoriteProducts.value = items }).catch(() => {})
+  loadRecommendations().then(items => { serverRecommendations.value = items }).catch(() => {
+    getFavorites().then(items => { favoriteProducts.value = items }).catch(() => {})
+  })
 })
 
 onUnmounted(() => {
@@ -758,6 +802,11 @@ function getMonth(time) {
 </script>
 
 <style scoped>
+.faq-panel { margin-top: 16px; }
+.faq-panel summary { cursor: pointer; }
+.faq-panel form, .faq-topics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.faq-panel input { flex: 1 1 140px; min-width: 0; max-width: 100%; padding: 8px; background: var(--market-base); color: var(--market-text); border: 1px solid var(--market-line); border-radius: 8px; }
+.faq-panel button { min-height: 36px; padding: 5px 9px; cursor: pointer; color: var(--market-text); background: var(--market-raised); border: 1px solid var(--market-line); border-radius: 8px; }
 .home-page {
   min-height: 100vh;
   background: linear-gradient(135deg, #0f0f23 0%, #1a1a3e 50%, #2d1b4e 100%);

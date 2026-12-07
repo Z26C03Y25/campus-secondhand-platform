@@ -13,6 +13,10 @@ services:
       - ./afterend/campussecondhand/src/main/resources/db/mysql/V002__product_views_and_inbox.sql:/docker-entrypoint-initdb.d/02.sql:ro
       - ./afterend/campussecondhand/src/main/resources/db/mysql/V003__inventory.sql:/docker-entrypoint-initdb.d/03.sql:ro
       - ./afterend/campussecondhand/src/main/resources/db/mysql/V004__seller_reviews.sql:/docker-entrypoint-initdb.d/04.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V005__product_tags.sql:/docker-entrypoint-initdb.d/05.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V006__campus_governance.sql:/docker-entrypoint-initdb.d/06.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V007__buyer_reviews.sql:/docker-entrypoint-initdb.d/07.sql:ro
+      - ./afterend/campussecondhand/src/main/resources/db/mysql/V008__logical_deletion.sql:/docker-entrypoint-initdb.d/08.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 5s
@@ -27,6 +31,9 @@ services:
       CAMPUS_DB_USER: campus_app
       CAMPUS_DB_PASSWORD: ${CAMPUS_DB_PASSWORD}
       CAMPUS_JWT_SECRET: ${CAMPUS_JWT_SECRET:?Set CAMPUS_JWT_SECRET}
+      CAMPUS_AI_ENDPOINT: ${CAMPUS_AI_ENDPOINT:-}
+      CAMPUS_AI_API_KEY: ${CAMPUS_AI_API_KEY:-}
+      CAMPUS_AI_MODEL: ${CAMPUS_AI_MODEL:-}
     depends_on:
       db:
         condition: service_healthy

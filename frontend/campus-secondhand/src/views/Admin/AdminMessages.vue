@@ -19,8 +19,8 @@
           <span class="message-date">{{ formatDate(message.createdAt) }}</span>
         </div>
         <div class="message-info">
-          <p><strong>发送者:</strong> {{ message.sender?.username || '未知用户' }}</p>
-          <p><strong>接收者:</strong> {{ message.receiver?.username || '未知用户' }}</p>
+          <p><strong>发送者：</strong>{{ participantName(message.senderName, message.senderId) }}</p>
+          <p><strong>接收者：</strong>{{ participantName(message.receiverName, message.receiverId) }}</p>
           <p><strong>内容:</strong> {{ message.content }}</p>
         </div>
         <div class="message-actions">
@@ -81,6 +81,11 @@ const searchQuery = ref('')
 const page = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
+
+function participantName(name, id) {
+  if (name) return name
+  return id == null ? '无账号记录' : `账号 #${id}`
+}
 
 const totalPages = computed(() => {
   return Math.ceil(total.value / pageSize.value)

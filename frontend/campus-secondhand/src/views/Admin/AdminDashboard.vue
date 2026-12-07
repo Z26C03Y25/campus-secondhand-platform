@@ -1,35 +1,8 @@
 <template>
   <div class="admin-dashboard">
     <div class="admin-header">
-      <h1>管理员控制面板</h1>
+      <h1>运营概览</h1>
       <p>欢迎回来，{{ user?.username }}</p>
-    </div>
-
-    <div class="admin-menu">
-      <router-link to="/admin/users" class="menu-item">
-        <span class="menu-icon">👥</span>
-        <span>用户管理</span>
-      </router-link>
-      <router-link to="/admin/products" class="menu-item">
-        <span class="menu-icon">📦</span>
-        <span>商品管理</span>
-      </router-link>
-      <router-link to="/admin/orders" class="menu-item">
-        <span class="menu-icon">📋</span>
-        <span>订单管理</span>
-      </router-link>
-      <router-link to="/admin/categories" class="menu-item">
-        <span class="menu-icon">📁</span>
-        <span>分类管理</span>
-      </router-link>
-      <router-link to="/admin/messages" class="menu-item">
-        <span class="menu-icon">💬</span>
-        <span>消息管理</span>
-      </router-link>
-      <router-link to="/" class="menu-item">
-        <span class="menu-icon">🏠</span>
-        <span>返回首页</span>
-      </router-link>
     </div>
 
     <div class="admin-stats">
@@ -91,82 +64,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.admin-dashboard {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px;
-}
-
-.admin-header {
-  text-align: center;
-  margin-bottom: 40px;
-}
-
-.admin-header h1 {
-  font-size: 2.5rem;
-  color: #333;
-  margin-bottom: 10px;
-}
-
-.admin-header p {
-  font-size: 1.2rem;
-  color: #666;
-}
-
-.admin-menu {
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-  margin-bottom: 40px;
-}
-
-.menu-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 20px;
-  background-color: #f5f5f5;
-  border-radius: 10px;
-  text-decoration: none;
-  color: #333;
-  transition: all 0.3s ease;
-  min-width: 150px;
-}
-
-.menu-item:hover {
-  background-color: #e0e0e0;
-  transform: translateY(-5px);
-}
-
-.menu-icon {
-  font-size: 2rem;
-  margin-bottom: 10px;
-}
-
-.admin-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-  gap: 20px;
-  margin-top: 40px;
-}
-
-.stat-card {
-  background-color: #fff;
-  padding: 30px;
-  border-radius: 10px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-  text-align: center;
-}
-
-.stat-card h3 {
-  font-size: 1.2rem;
-  color: #666;
-  margin-bottom: 10px;
-}
-
-.stat-number {
-  font-size: 3rem;
-  font-weight: bold;
-  color: #333;
-}
+.admin-header p { color: #625a76; margin: 6px 0 0; }
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 14px; }
+.stat-card { padding: 18px; border: 1px solid #dedbeb; border-top: 3px solid #9c84bc; border-radius: 12px; background: #fff; }
+.stat-card h3 { margin: 0; font-size: 14px; color: #554d69; }
+.stat-card:nth-child(2) { border-top-color: #cb90a9; }
+.stat-card:nth-child(3) { border-top-color: #928ab9; }
+.stat-card:nth-child(4) { border-top-color: #ab91cf; }
+.stat-number { margin: 8px 0 0; color: #282243; font-size: clamp(25px, 4vw, 36px); font-weight: 750; font-variant-numeric: tabular-nums; }
 </style>

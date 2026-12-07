@@ -12,6 +12,10 @@ public class Order {
     @TableId(type = IdType.AUTO)
     private Long id;
 
+    @com.baomidou.mybatisplus.annotation.TableLogic
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Integer deleted;
+
     @TableField("order_no")
     private String orderNo;
 

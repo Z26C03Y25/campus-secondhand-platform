@@ -79,21 +79,25 @@ public class OrderController {
     @Transactional
     public ApiResponse<?> review(@RequestHeader(value = "Authorization", required = false) String authHeader,
             @PathVariable Long id, @RequestBody Map<String, Object> request) {
-        Optional<User> buyer = getUserFromToken(authHeader);
-        if (buyer.isEmpty()) return ApiResponse.error(401, "请先登录");
+        Optional<User> actor = getUserFromToken(authHeader);
+        if (actor.isEmpty()) return ApiResponse.error(401, "请先登录");
         if (!(request.get("rating") instanceof Integer rating) || rating < 1 || rating > 5
                 || !(request.get("comment") instanceof String comment) || comment.length() > 500) {
             return ApiResponse.error(400, "请填写 1 至 5 分，评价最多 500 字");
         }
         Order order = orderRepository.lockById(id);
-        if (order == null || !buyer.get().getId().equals(order.getBuyerId())) {
+        Long actorId = actor.get().getId();
+        if (order == null || (!actorId.equals(order.getBuyerId()) && !actorId.equals(order.getSellerId()))) {
             return ApiResponse.error(404, "找不到可评价的订单");
         }
         if (!Integer.valueOf(3).equals(order.getStatus())) {
             return ApiResponse.error(409, "订单完成后才能评价");
         }
-        if (sellerReviews.countForOrder(id) > 0) return ApiResponse.error(409, "该订单已评价");
-        sellerReviews.insert(id, rating, comment.trim());
+        boolean buyer = actorId.equals(order.getBuyerId());
+        int submitted = buyer ? sellerReviews.countForOrder(id) : sellerReviews.countBuyerReview(id);
+        if (submitted > 0) return ApiResponse.error(409, "该订单已评价");
+        if (buyer) sellerReviews.insert(id, rating, comment.trim());
+        else sellerReviews.insertBuyerReview(id, rating, comment.trim());
         return ApiResponse.success("评价已提交", null);
     }
 
@@ -109,6 +113,8 @@ public class OrderController {
         List<Order> orders = orderRepository.selectList(wrapper);
 
         var reviewedOrders = new java.util.HashSet<>(sellerReviews.findReviewedOrders(userId));
+        var received = new HashMap<Long, SellerReviewRepository.Received>();
+        sellerReviews.findReceived(userId).forEach(review -> received.put(review.orderId(), review));
         // 转换为前端期望的格式
         List<Map<String, Object>> orderList = new ArrayList<>();
         for (Order order : orders) {
@@ -117,8 +123,9 @@ public class OrderController {
             orderMap.put("orderId", order.getId());
             boolean buyer = userId.equals(order.getBuyerId());
             orderMap.put("isBuyer", buyer);
-            orderMap.put("reviewed", buyer && reviewedOrders.contains(order.getId()));
-            orderMap.put("canReview", buyer && Integer.valueOf(3).equals(order.getStatus()) && !reviewedOrders.contains(order.getId()));
+            orderMap.put("reviewed", reviewedOrders.contains(order.getId()));
+            orderMap.put("canReview", Integer.valueOf(3).equals(order.getStatus()) && !reviewedOrders.contains(order.getId()));
+            orderMap.put("receivedReview", received.get(order.getId()));
             orderMap.put("canConfirm", buyer && canConfirmReceipt(order));
             orderMap.put("sandboxPayment", SandboxPaymentController.PAYMENT_METHOD.equals(order.getPaymentMethod()));
             orderMap.put("productId", order.getProductId());

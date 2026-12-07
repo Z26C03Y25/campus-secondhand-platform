@@ -14,6 +14,9 @@ import com.example.campussecondhand.entity.Order;
 import com.example.campussecondhand.repository.ProductRepository;
 import com.example.campussecondhand.service.ProductService;
 import com.example.campussecondhand.util.JwtUtil;
+import com.example.campussecondhand.util.ContentRules;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import com.example.campussecondhand.util.ProductImages;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -39,6 +42,9 @@ public class ProductController {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private JdbcTemplate db;
 
     @Autowired
     private UserRepository userRepository;
@@ -113,7 +119,7 @@ public class ProductController {
     @GetMapping("/{id}/card")
     public ApiResponse<?> card(@PathVariable Long id) {
         Product product = productRepository.selectById(id);
-        if (product == null) return ApiResponse.error(404, "商品已移除");
+        if (product == null || product.getStatus() == 4) return ApiResponse.error(404, "商品已移除");
         return ApiResponse.success("获取成功", new ProductCard(product.getId(), product.getUserId(),
                 product.getTitle(), product.getPrice(), ProductImages.cover(product.getImages())));
     }
@@ -181,9 +187,15 @@ public class ProductController {
     public ResponseEntity<ApiResponse<?>> detail(@PathVariable Long id,
             @RequestParam(defaultValue = "true") boolean track,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        Product product = track ? productService.findByIdWithViewCount(id) : productService.findById(id);
-        if (product != null) {
-            if (track) activeUser(authHeader).ifPresent(user -> productRepository.recordView(user.getId(), id));
+        Product product = productService.findById(id);
+        var actor = activeUser(authHeader);
+        if (product != null && (product.getStatus() != 4 || actor.filter(user ->
+                user.getId().equals(product.getUserId()) || Integer.valueOf(1).equals(user.getRole())).isPresent())) {
+            if (track) {
+                productRepository.incrementViewCount(id);
+                product.setViewCount((product.getViewCount() == null ? 0 : product.getViewCount()) + 1);
+                actor.ifPresent(user -> productRepository.recordView(user.getId(), id));
+            }
             User seller = userRepository.selectById(product.getUserId());
             if (seller != null) product.setSeller(seller);
             return ResponseEntity.ok(ApiResponse.success("获取成功", product));
@@ -192,6 +204,7 @@ public class ProductController {
     }
 
     @PostMapping("/create")
+    @Transactional
     public ResponseEntity<ApiResponse<?>> create(
             @RequestHeader("Authorization") String authHeader,
             @RequestBody Map<String, Object> params) {
@@ -214,6 +227,7 @@ public class ProductController {
             }
             Product product = new Product();
             product.setStock(stock);
+            applyTags(product, params);
             product.setUserId(userId);
             product.setTitle((String) params.get("title"));
             product.setDescription((String) params.get("description"));
@@ -226,9 +240,11 @@ public class ProductController {
             product.setImages((String) params.get("images"));
 
             Product created = productService.create(product);
-            return ResponseEntity.ok(ApiResponse.success("发布成功", created));
+            boolean pending = queueModeration(created);
+            return ResponseEntity.ok(ApiResponse.success(pending ? "已提交人工复核" : "发布成功", created));
         } catch (Exception e) {
-            return ResponseEntity.ok(ApiResponse.error(500, "发布失败: " + e.getMessage()));
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return ResponseEntity.ok(ApiResponse.error(500, "发布失败"));
         }
     }
 
@@ -265,9 +281,12 @@ public class ProductController {
                     return ResponseEntity.ok(ApiResponse.error(409, "库存已变化，请重新打开编辑页后调整"));
                 }
                 product.setStock(stock);
-                if (stock > 0) product.setStatus(0);
+                if (stock > 0 && (product.getStatus() == 1 || product.getStatus() == 3)) product.setStatus(0);
                 else if (product.getStatus() == 0) product.setStatus(3);
             }
+            applyTags(product, params);
+            boolean textChanged = (params.get("title") != null && !java.util.Objects.equals(params.get("title"), product.getTitle()))
+                    || (params.get("description") != null && !java.util.Objects.equals(params.get("description"), product.getDescription()));
             if (params.get("title") != null) product.setTitle((String) params.get("title"));
             if (params.get("description") != null) product.setDescription((String) params.get("description"));
             if (params.get("price") != null) product.setPrice(new BigDecimal(params.get("price").toString()));
@@ -281,9 +300,11 @@ public class ProductController {
                 productRepository.update(null, new UpdateWrapper<Product>().eq("id", id).set("original_price", null));
                 updated.setOriginalPrice(null);
             }
-            return ResponseEntity.ok(ApiResponse.success("更新成功", updated));
+            boolean pending = textChanged && queueModeration(updated);
+            return ResponseEntity.ok(ApiResponse.success(pending ? "已提交人工复核" : "更新成功", updated));
         } catch (Exception e) {
-            return ResponseEntity.ok(ApiResponse.error(500, "更新失败: " + e.getMessage()));
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            return ResponseEntity.ok(ApiResponse.error(500, "更新失败"));
         }
     }
 
@@ -319,6 +340,48 @@ public class ProductController {
             return ResponseEntity.ok(ApiResponse.error(404, "商品不存在"));
         } catch (Exception e) {
             return ResponseEntity.ok(ApiResponse.error(500, "删除失败"));
+        }
+    }
+
+    private boolean queueModeration(Product product) {
+        var matches = ContentRules.match(product.getTitle() + " " + product.getDescription());
+        if (matches.isEmpty()) return false;
+        db.update("""
+                INSERT INTO product_reports (reporter_id, product_id, reason, automatic)
+                VALUES (?, ?, ?, TRUE)
+                ON DUPLICATE KEY UPDATE reason = ?, status = 0, created_at = CURRENT_TIMESTAMP
+                """, product.getUserId(), product.getId(), String.join("、", matches), String.join("、", matches));
+        product.setStatus(4);
+        db.update("UPDATE products SET status = 4 WHERE id = ? AND deleted = 0", product.getId());
+        return true;
+    }
+
+    @PutMapping("/{id}/listing")
+    @Transactional
+    public ApiResponse<?> listing(@PathVariable Long id,
+            @RequestHeader(value = "Authorization", required = false) String auth,
+            @RequestBody Map<String, Boolean> request) {
+        var user = activeUser(auth);
+        if (user.isEmpty()) return ApiResponse.error(401, "请先登录");
+        Product product = productRepository.lockById(id);
+        if (product == null || !user.get().getId().equals(product.getUserId())) {
+            return ApiResponse.error(404, "商品不存在");
+        }
+        Boolean listed = request.get("listed");
+        if (Boolean.FALSE.equals(listed) && product.getStatus() == 0) {
+            db.update("UPDATE products SET status = 5 WHERE id = ? AND deleted = 0", id);
+        } else if (Boolean.TRUE.equals(listed) && product.getStatus() == 5 && product.getStock() > 0) {
+            if (queueModeration(product)) return ApiResponse.success("已提交人工复核", null);
+            db.update("UPDATE products SET status = 0 WHERE id = ? AND deleted = 0", id);
+        } else {
+            return ApiResponse.error(409, "当前状态或库存不支持该操作");
+        }
+        return ApiResponse.success("操作成功", null);
+    }
+
+    private void applyTags(Product product, Map<String, Object> params) {
+        if (params.get("tags") instanceof String tags) {
+            product.setTags(tags.strip().substring(0, Math.min(tags.strip().length(), 160)));
         }
     }
 

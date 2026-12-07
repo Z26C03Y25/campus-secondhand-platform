@@ -86,6 +86,10 @@ export async function deleteProduct(id) {
   })
 }
 
+export function setListing(id, listed) {
+  return request(`/products/${id}/listing`, { method: 'PUT', body: JSON.stringify({ listed }) })
+}
+
 export async function markAsSold(id) {
   return await request(`/products/${id}/sold`, {
     method: 'PUT'

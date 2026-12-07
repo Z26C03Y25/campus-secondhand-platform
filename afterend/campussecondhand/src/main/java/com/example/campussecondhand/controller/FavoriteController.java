@@ -78,6 +78,7 @@ public class FavoriteController {
     }
 
     @PostMapping
+    @org.springframework.transaction.annotation.Transactional
     public ResponseEntity<ApiResponse<?>> createFavorite(
             @RequestHeader("Authorization") String authHeader,
             @RequestBody Favorite favorite) {
@@ -88,11 +89,11 @@ public class FavoriteController {
         if (favorite.getProductId() == null || productRepository.selectById(favorite.getProductId()) == null) {
             return ResponseEntity.ok(ApiResponse.error(404, "商品不存在"));
         }
-        favorite.setId(null);
-        favorite.setUserId(userOpt.get().getId());
-        favorite.setCreatedTime(java.time.LocalDateTime.now());
-        favoriteRepository.insert(favorite);
-        return ResponseEntity.ok(ApiResponse.success("收藏成功", favorite));
+        Long userId = userOpt.get().getId();
+        favoriteRepository.activate(userId, favorite.getProductId());
+        Favorite active = favoriteRepository.selectOne(new QueryWrapper<Favorite>()
+                .eq("user_id", userId).eq("product_id", favorite.getProductId()));
+        return ResponseEntity.ok(ApiResponse.success("收藏成功", active));
     }
 
     @DeleteMapping("/{id}")
